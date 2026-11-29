@@ -1,0 +1,57 @@
+#!/bin/zsh
+# decaf — kill orphaned caffeinate processes that will never stop on their own.
+#
+# Kills a caffeinate only if ALL of these hold:
+#   * its parent is launchd (PID 1), meaning whatever started it is gone
+#   * it has no -t (timeout) and no -w (wait for PID)
+#   * it does not wrap a command (`caffeinate cmd` ends when cmd ends)
+#   * it has been running longer than DECAF_MIN_AGE seconds (default 7200)
+#
+# Usage: decaf [-n]    -n = dry run, only print what would be killed
+
+emulate -L zsh
+dry=0; [[ $1 == -n ]] && dry=1
+min_age=${DECAF_MIN_AGE:-7200}
+
+to_secs() {  # ps etime: [[dd-]hh:]mm:ss
+  local t=$1 d=0 h=0 m=0 s=0
+  [[ $t == *-* ]] && { d=${t%%-*}; t=${t#*-}; }
+  local p=(${(s.:.)t})
+  case ${#p} in
+    3) h=$p[1]; m=$p[2]; s=$p[3] ;;
+    2) m=$p[1]; s=$p[2] ;;
+    1) s=$p[1] ;;
+  esac
+  echo $(( 10#$d*86400 + 10#$h*3600 + 10#$m*60 + 10#$s ))
+}
+
+has_stop_condition() {  # args after "caffeinate"
+  while (( $# )); do
+    case $1 in
+      -t|-w) return 0 ;;
+      -t*|-w*) return 0 ;;
+      -[dimsu]*) shift; continue ;;
+      -*) return 0 ;;      # unknown flag: be safe, leave it alone
+      *) return 0 ;;       # wraps a command
+    esac
+  done
+  return 1
+}
+
+found=0
+ps -Ao pid=,ppid=,etime=,args= | while read -r pid ppid etime cmd; do
+  local words=(${(z)cmd})
+  [[ ${words[1]:t} == caffeinate && $ppid == 1 ]] || continue
+  has_stop_condition ${words[2,-1]} && continue
+  age=$(to_secs $etime)
+  (( age >= min_age )) || continue
+  found=1
+  if (( dry )); then
+    echo "would kill $pid (up $etime): $cmd"
+  else
+    kill $pid && logger -t decaf "killed orphaned caffeinate $pid (up $etime): $cmd" \
+      && echo "killed $pid (up $etime): $cmd"
+  fi
+done
+(( found )) || echo "no orphaned caffeinate processes"
+exit 0
