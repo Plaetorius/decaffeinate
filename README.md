@@ -40,7 +40,7 @@ decaf                      # kill now
 DECAF_MIN_AGE=600 decaf    # use a 10-minute threshold instead of 2 hours
 ```
 
-Kills are written to the system log (`log show --predicate 'senderImagePath CONTAINS "logger"' | grep decaf`) and to `/tmp/decaf.log`.
+Kills are written to the system log (`log show --last 1d --predicate 'eventMessage CONTAINS "orphaned caffeinate"'`) and to `/tmp/decaf.log`.
 
 ```sh
 ./uninstall.sh
